@@ -1,0 +1,26 @@
+# Game audio assets (copyrighted, extracted locally by each user)
+assets/
+*.bnk
+*.wem
+manifest.sha256
+tracks_*.json
+music_map.json
+
+# Build artifacts & binaries
+build/
+*.exe
+*.spec
+*.bak
+
+# Logs & generated data
+*.log
+*.csv
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Local archives & scratch notes
+aoe4-music-skill.zip
+交接摘要.md
