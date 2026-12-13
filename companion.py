@@ -1,14 +1,25 @@
 ﻿"""Desktop controls for the local Wwise player. All control IDs come from the catalog."""
-import ctypes, json, math, socket, subprocess, sys, time
+import ctypes, json, math, os, re, socket, subprocess, sys, time
+try:
+    import winreg
+except ImportError:
+    winreg=None
 from pathlib import Path
 from http.client import HTTPConnection
 import tkinter as tk
-from tkinter import simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from functools import partial
 import threading, queue
 
-ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
-CAT=json.loads((ROOT/'audio_catalog.json').read_text(encoding='utf8'))
+FROZEN=getattr(sys,'frozen',False)
+APP_DIR=Path(sys.executable if FROZEN else __file__).resolve().parent
+BUNDLE_DIR=Path(getattr(sys,'_MEIPASS',APP_DIR)).resolve()
+DATA_DIR=(Path(os.environ.get('APPDATA',str(APP_DIR)))/'ImperialOpus') if FROZEN else APP_DIR
+DATA_DIR.mkdir(parents=True,exist_ok=True)
+CONFIG_PATH=DATA_DIR/'config.json'
+LOG_PATH=DATA_DIR/'player.log'
+ROOT=BUNDLE_DIR
+CAT=json.loads((BUNDLE_DIR/'audio_catalog.json').read_text(encoding='utf8'))
 EVENTS=CAT['events']
 CIVS=dict(english=('英格兰','eng'),chinese=('中国','chi'),french=('法兰西','fre'),
           hre=('神圣罗马帝国','hre'),mongols=('蒙古','mon'),rus=('罗斯','rus'),
@@ -82,6 +93,14 @@ I18N={
         'blk_empty':'事件没有动作',
         'blk_pl':'当前时代没有该列表',
         'blk_layer':'列表没有该分层',
+        'sec_dir':'05    游戏音频目录',
+        'dir_btn':'选择目录…',
+        'dir_unset':'未找到游戏目录，请点击右侧按钮选择',
+        'dir_hint':'可直接选择 Age of Empires IV 游戏目录、cardinal 或本地 assets 文件夹，无需提取',
+        'dir_dialog':'选择《帝国时代 IV》游戏目录或 assets 文件夹',
+        'dir_bad_title':'目录无效',
+        'dir_bad_msg':'所选目录中未找到 audio/Media 与 audiohigh/Media。\n请选择《帝国时代 IV》安装目录（Age of Empires IV 或 cardinal）或本地 assets 文件夹。',
+        'need_dir':'请先在右侧“游戏音频目录”中选择《帝国时代 IV》目录或 assets 文件夹',
     },
     'en':{
         'win_title':'Imperial Opus   ·   Age of Empires IV',
@@ -130,6 +149,14 @@ I18N={
         'blk_empty':'Event has no actions',
         'blk_pl':'Playlist unavailable for current age',
         'blk_layer':'Layer unavailable for current playlist',
+        'sec_dir':'05    AUDIO SOURCE',
+        'dir_btn':'Browse…',
+        'dir_unset':'Game folder not found — click Browse to select',
+        'dir_hint':'Select Age of Empires IV, cardinal, or local assets folder directly — no extraction needed',
+        'dir_dialog':'Select Age of Empires IV Game Folder or assets Folder',
+        'dir_bad_title':'Invalid Folder',
+        'dir_bad_msg':'Could not find audio/Media and audiohigh/Media.\nPlease select your Age of Empires IV folder (or cardinal / assets).',
+        'need_dir':'Please select your Age of Empires IV or assets folder under Audio Source',
     }
 }
 
@@ -195,51 +222,130 @@ def send(cmd,method='POST'):
         return result
     finally:h.close()
 
-def worker(jobs,done):
-    proc=None
+def find_wrapper_exe():
+    for p in (BUNDLE_DIR/'wwise_wrapper.exe',APP_DIR/'build/Release/wwise_wrapper.exe',APP_DIR/'wwise_wrapper.exe'):
+        if p.exists():return p
+    return APP_DIR/'build/Release/wwise_wrapper.exe'
+
+def normalize_audio_dir(path):
+    if not path:return None
+    p=Path(path)
+    if not p.exists():return None
+    for c in (p,p/'cardinal',p/'assets',p.parent,p.parent.parent):
+        if (c/'audio'/'Media').is_dir() and (c/'audiohigh'/'Media').is_dir():
+            return c.resolve()
+    return None
+
+def load_config():
+    try:return json.loads(CONFIG_PATH.read_text(encoding='utf8'))
+    except (OSError,ValueError):return {}
+
+def save_config(cfg):
     try:
-        with socket.socket() as s:
-            if s.connect_ex(('127.0.0.1',8765))==0:
-                done.put(('fatal','port_busy'));return
-        with (ROOT/'player.log').open('wb') as log:
-            proc=subprocess.Popen([ROOT/'build/Release/wwise_wrapper.exe',ROOT/'assets','--desktop'],
-                      cwd=ROOT,stdin=subprocess.PIPE,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        DATA_DIR.mkdir(parents=True,exist_ok=True)
+        CONFIG_PATH.write_text(json.dumps(cfg,ensure_ascii=False,indent=2),encoding='utf8')
+    except OSError:pass
+
+def detect_audio_dir():
+    saved=normalize_audio_dir(load_config().get('audio_dir'))
+    if saved:return saved
+    local=normalize_audio_dir(APP_DIR/'assets')
+    if local:return local
+    steam_roots=[]
+    if winreg is not None:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Valve\Steam') as k:
+                val,_=winreg.QueryValueEx(k,'SteamPath')
+                if val:steam_roots.append(Path(val))
+        except OSError:pass
+    steam_roots.extend([Path(r'C:\Program Files (x86)\Steam'),Path(r'C:\Program Files\Steam')])
+    lib_roots=list(steam_roots)
+    for sr in steam_roots:
+        vdf=sr/'steamapps'/'libraryfolders.vdf'
+        if vdf.is_file():
+            try:
+                txt=vdf.read_text(encoding='utf8',errors='ignore')
+                for m in re.finditer(r'"path"\s+"([^"]+)"',txt):
+                    lib_roots.append(Path(m.group(1).replace('\\\\','\\')))
+            except OSError:pass
+    for d in ('C','D','E','F','G','H'):
+        lib_roots.extend([Path(rf'{d}:\SteamLibrary'),Path(rf'{d}:\Steam'),Path(rf'{d}:\XboxGames\Age of Empires IV\Content')])
+    for root in lib_roots:
+        for sub in (root/'steamapps'/'common'/'Age of Empires IV'/'cardinal',root/'cardinal',root):
+            found=normalize_audio_dir(sub)
+            if found:return found
+    return None
+
+def worker(jobs,done,initial_audio_dir=None):
+    proc=None
+    def stop_proc():
+        nonlocal proc
+        if proc and proc.poll() is None:
+            try:
+                if proc.stdin:proc.stdin.close()
+                proc.wait(5)
+            except (OSError,subprocess.TimeoutExpired):
+                proc.terminate()
+                try:proc.wait(2)
+                except subprocess.TimeoutExpired:pass
+        proc=None
+    def start_proc(audio_dir):
+        nonlocal proc
+        stop_proc()
+        for _ in range(20):
+            with socket.socket() as s:
+                if s.connect_ex(('127.0.0.1',8765))!=0:break
+            time.sleep(.1)
+        else:
+            done.put(('fatal','port_busy'));return False
+        wrapper=find_wrapper_exe()
+        if not wrapper.exists():
+            done.put(('fatal','start_fail'));return False
+        with LOG_PATH.open('wb') as log:
+            proc=subprocess.Popen([str(wrapper),str(audio_dir),'--desktop'],
+                      cwd=str(DATA_DIR),stdin=subprocess.PIPE,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
             deadline=time.monotonic()+25
             while True:
                 if proc.poll()!=None or time.monotonic()>deadline:
-                    done.put(('fatal','start_fail'));return
+                    stop_proc();done.put(('fatal','start_fail'));return False
                 try:
                     send(STOP);break
                 except OSError:time.sleep(.12)
-            done.put(('ready','ready'))
+        done.put(('ready','ready'))
+        try:
+            done.put(('devices',send(('devices',None),'GET')))
+        except Exception:pass
+        return True
+    try:
+        if initial_audio_dir:start_proc(initial_audio_dir)
+        else:done.put(('need_dir','need_dir'))
+        while True:
+            try:job=jobs.get(timeout=.4)
+            except queue.Empty:
+                if proc is not None and proc.poll()!=None:
+                    proc=None;done.put(('fatal','exited'))
+                continue
+            if job is None:break
+            label,cmds=job
+            if label=='__reload__':
+                done.put(('loading',''))
+                start_proc(cmds)
+                continue
+            if proc is None:
+                done.put(('need_dir','need_dir'))
+                continue
             try:
-                done.put(('devices',send(('devices',None),'GET')))
-            except Exception:pass
-            while True:
-                try:job=jobs.get(timeout=.4)
-                except queue.Empty:
-                    if proc.poll()!=None:
-                        done.put(('fatal','exited'));return
-                    continue
-                if job is None:break
-                label,cmds=job
-                try:
-                    if label=='__refresh_devices__':
-                        done.put(('devices',send(('devices',None),'GET')))
-                    elif label=='__set_output__':
-                        res=send(('output',cmds))
-                        done.put(('output_set',res))
-                    else:
-                        for cmd in cmds:send(cmd)
-                        done.put(('ok',label))
-                except Exception as error:done.put(('error',str(error)))
+                if label=='__refresh_devices__':
+                    done.put(('devices',send(('devices',None),'GET')))
+                elif label=='__set_output__':
+                    res=send(('output',cmds))
+                    done.put(('output_set',res))
+                else:
+                    for cmd in cmds:send(cmd)
+                    done.put(('ok',label))
+            except Exception as error:done.put(('error',str(error)))
     except Exception as e:done.put(('fatal',str(e)))
-    finally:
-        if proc and proc.poll()==None:
-            try:
-                proc.stdin.close()
-                proc.wait(5)
-            except (OSError,subprocess.TimeoutExpired):proc.terminate()
+    finally:stop_proc()
 
 BG='#0e1824';PANEL='#162535';BUTTON='#24394b';ACTIVE='#3a566b';GOLD='#e6bd78';TEXT='#eef2f3';MUTED='#a7bdca';GREEN='#85d5bd'
 FONT='Microsoft YaHei UI'
@@ -364,11 +470,20 @@ class App:
         self.plbuttons=row(right,[(str(i),partial(self.playlist,i)) for i in range(1,8)],7,13)
         self.pl=1;select(self.plbuttons[0],True)
         self.na_hint=label(right,self.t('na_hint'),12,MUTED);self.na_hint.pack(fill='x',pady=(10,0))
+        self.sec_dir=label(right,self.t('sec_dir'),14,GOLD,True);self.sec_dir.pack(fill='x',pady=(14,0))
+        dir_row=frame(right);dir_row.pack(fill='x',pady=(4,0))
+        self.dir_btn=button(dir_row,self.t('dir_btn'),self.choose_audio_dir,12)
+        self.dir_btn.pack(side='right',padx=(8,0))
+        self.dir_lbl=label(dir_row,'',12,TEXT)
+        self.dir_lbl.pack(side='left',fill='x',expand=True)
+        self.dir_hint=label(right,self.t('dir_hint'),11,MUTED);self.dir_hint.pack(fill='x',pady=(3,0))
 
+        self.audio_dir=detect_audio_dir()
+        self.last_status=('loading','') if self.audio_dir else ('need_dir','need_dir')
         self.library()
         self.set_lang('zh')
         self.choose('english');self.reset();self.tab(0)
-        self.thread=threading.Thread(target=worker,args=(self.jobs,self.done),daemon=True);self.thread.start()
+        self.thread=threading.Thread(target=worker,args=(self.jobs,self.done,self.audio_dir),daemon=True);self.thread.start()
         self.poll();r.protocol('WM_DELETE_WINDOW',self.close);r.bind('<Escape>',lambda _:self.stop())
 
     def t(self,key):return I18N[self.lang][key]
@@ -400,6 +515,10 @@ class App:
         for k,b in zip(LAYERS,self.layers):set_caption(b,self.layer_name(k))
         self.sec_pl.configure(text=self.t('sec_pl'))
         self.na_hint.configure(text=self.t('na_hint'))
+        self.sec_dir.configure(text=self.t('sec_dir'))
+        self.dir_btn.configure(text=self.t('dir_btn'))
+        self.dir_hint.configure(text=self.t('dir_hint'))
+        self.render_audio_dir()
         for k,b in zip(KINDS,self.filters):b.configure(text=self.t('kinds')[k])
         self.search_lbl.configure(text=self.t('search'))
         self.prev_btn.configure(text=self.t('prev'))
@@ -427,8 +546,38 @@ class App:
         elif k=='fatal':
             text=self.t(msg) if msg in I18N[self.lang] else msg
             self.status.configure(text=text[:110],fg='#ffa098')
+        elif k=='need_dir':
+            self.status.configure(text=self.t('need_dir'),fg=GOLD)
         elif k=='error':
             self.status.configure(text=msg[:110],fg='#ffa098')
+
+    def format_dir_path(self,p):
+        if not p:return self.t('dir_unset')
+        s=str(p)
+        if len(s)<=58:return s
+        return s[:16]+'…'+s[-39:]
+
+    def render_audio_dir(self):
+        if self.audio_dir:
+            self.dir_lbl.configure(text=self.format_dir_path(self.audio_dir),fg=TEXT)
+            self.dir_btn.configure(bg=BUTTON,fg=TEXT)
+        else:
+            self.dir_lbl.configure(text=self.t('dir_unset'),fg='#ffa098')
+            self.dir_btn.configure(bg=GOLD,fg=BG)
+
+    def choose_audio_dir(self):
+        chosen=filedialog.askdirectory(parent=self.r,title=self.t('dir_dialog'),
+                                       initialdir=str(self.audio_dir) if self.audio_dir else None)
+        if not chosen:return
+        resolved=normalize_audio_dir(Path(chosen))
+        if resolved is None:
+            messagebox.showwarning(self.t('dir_bad_title'),self.t('dir_bad_msg'),parent=self.r)
+            return
+        cfg=load_config();cfg['audio_dir']=str(resolved);save_config(cfg)
+        self.audio_dir=resolved;self.ready=False;self.playing=False
+        self.reset();self.startbtn.configure(text=self.t('start'))
+        self.last_status=('loading','');self.render_status();self.render_audio_dir()
+        self.jobs.put(('__reload__',str(resolved)))
 
     def slider(self,p,ikey,maximum,start,key,readonly=False):
         f=frame(p);f.pack(fill='x',pady=(9,0))
@@ -497,7 +646,7 @@ class App:
         while not self.done.empty():
             k,msg=self.done.get()
             if k=='ready':self.ready=True
-            elif k=='fatal':self.ready=False
+            elif k in ('fatal','loading','need_dir'):self.ready=False
             elif k=='devices':
                 self.devices=msg.get('devices',self.devices)
                 self.current_output=msg.get('current',self.current_output)

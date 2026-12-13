@@ -8,6 +8,8 @@ music_map.json
 
 # Build artifacts & binaries
 build/
+dist/
+config.json
 *.exe
 *.spec
 *.bak

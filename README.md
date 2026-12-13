@@ -35,15 +35,11 @@
 
 ### 快速开始
 
-> ⚠️ **版权说明**：本仓库不包含任何《帝国时代 IV》的原始音频文件，您需要先在本地拥有正版游戏，再通过脚本提取您自己的音频资源。
+> ⚠️ **版权说明**：本程序不包含任何《帝国时代 IV》的原始音频文件，您需要先在本地拥有正版游戏。
 
-1. 确保电脑上已安装 Steam 版《帝国时代 IV》。
-2. 运行提取脚本，从游戏目录提取音频资源到项目的 `assets/` 目录：
-   ```bash
-   python extract.py
-   ```
-   （如果游戏安装在自定义路径，可手动传入 `cardinal` 目录路径：`python extract.py "D:\你的路径\Age of Empires IV\cardinal"`）
-3. 启动播放器后，即可在桌面端控制音乐，或开启局域网转发并在其他设备浏览器中收听。
+1. 前往 [GitHub Releases](https://github.com/yulisukida/AoE4Music/releases) 下载最新的 `ImperialOpus.exe`（单文件绿色版，无需安装 Python，也无需手动提取音频）。
+2. 双击运行程序：程序会自动探测您电脑上的 Steam / Xbox 版《帝国时代 IV》安装目录；如果未能自动找到，点击界面右侧 **“05 游戏音频目录 → 选择目录…”**，直接选中 `Age of Empires IV`、`cardinal` 或本地 `assets` 文件夹即可立即播放。
+3. 在桌面端控制音乐，或开启“虚拟声卡（局域网转发）”在其他设备的浏览器中收听无损音频。
 
 ---
 
@@ -75,15 +71,11 @@ Unlike traditional games that simply loop static audio tracks, *Age of Empires I
 
 ### Quick Start
 
-> ⚠️ **Copyright Notice**: This repository does **not** include any *Age of Empires IV* audio files. You must own a legitimate copy of the game and extract the audio locally.
+> ⚠️ **Copyright Notice**: This application does **not** include any *Age of Empires IV* audio files. You must own a legitimate copy of the game locally.
 
-1. Make sure *Age of Empires IV* is installed via Steam.
-2. Run the extraction script to copy your local game audio into `assets/`:
-   ```bash
-   python extract.py
-   ```
-   *(If your game is in a custom location, pass the `cardinal` folder path explicitly: `python extract.py "D:\Path\To\Age of Empires IV\cardinal"`)*
-3. Launch the player to control playback locally or stream lossless audio across your LAN.
+1. Download `ImperialOpus.exe` from [GitHub Releases](https://github.com/yulisukida/AoE4Music/releases) (standalone portable executable — no Python installation or manual audio extraction required).
+2. Double-click to launch: the app automatically detects your Steam / Xbox *Age of Empires IV* installation, or you can click **Browse…** under **05 AUDIO SOURCE** to select your `Age of Empires IV`, `cardinal`, or local `assets` folder directly.
+3. Control playback locally or switch to **Virtual Audio (LAN Stream)** to listen losslessly from any browser on your LAN.
 
 ---
 
