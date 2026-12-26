@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -144,20 +146,28 @@ struct LanStatus {
     int port = 0;
     std::string url;
     uint64_t frames = 0;
+    uint64_t droppedBlocks = 0;
 };
 
 class LanFlacServer {
     std::mutex stateMtx_;
     std::unique_ptr<httplib::Server> server_;
     std::thread thread_;
-    bool active_ = false;
+    std::atomic_bool active_{false};
     std::string ip_;
     int port_ = 0;
     std::string url_;
 
     std::mutex clientsMtx_;
     std::vector<std::shared_ptr<ClientQueue>> clients_;
-    Block staging_{};
+    // One producer (Wwise capture), one consumer (client fan-out). Storage
+    // is allocated before playback. The producer never waits on a client.
+    static constexpr unsigned queueSize = 16;
+    std::unique_ptr<Block[]> pending_{new Block[queueSize]};
+    std::atomic_uint read_{0}, write_{0};
+    std::atomic<uint64_t> dropped_{0};
+    std::condition_variable available_;
+    std::thread dispatch_;
     uint32_t stagingPos_ = 0;
     std::atomic<uint64_t> capturedFrames_{0};
 
@@ -182,19 +192,44 @@ class LanFlacServer {
             clients_.end());
     }
 
+    void distribute() {
+        std::mutex waitMutex;
+        std::unique_lock<std::mutex> waitLock(waitMutex);
+        while (active_.load()) {
+            unsigned idx = read_.load(std::memory_order_relaxed);
+            if (idx == write_.load(std::memory_order_acquire)) {
+                // The producer does not take waitMutex, so allow for a missed notification.
+                available_.wait_for(waitLock, std::chrono::milliseconds(20), [&] {
+                    return !active_.load() || idx != write_.load(std::memory_order_acquire);
+                });
+                continue;
+            }
+            broadcastBlock(pending_[idx]);
+            read_.store((idx + 1) % queueSize, std::memory_order_release);
+        }
+    }
+
 public:
     ~LanFlacServer() { stop(); }
 
     void pushInterleavedFloat(const float* data, unsigned frames, unsigned channels) {
         if (!active_ || !data || frames == 0 || channels == 0) return;
         capturedFrames_.fetch_add(frames, std::memory_order_relaxed);
+        unsigned idx = write_.load(std::memory_order_relaxed);
         for (unsigned i = 0; i < frames; ++i) {
             float l = data[i * channels];
             float r = channels >= 2 ? data[i * channels + 1] : l;
-            staging_.left[stagingPos_] = floatTo24(l);
-            staging_.right[stagingPos_] = floatTo24(r);
+            pending_[idx].left[stagingPos_] = floatTo24(l);
+            pending_[idx].right[stagingPos_] = floatTo24(r);
             if (++stagingPos_ == kBlockSize) {
-                broadcastBlock(staging_);
+                unsigned next = (idx + 1) % queueSize;
+                if (next != read_.load(std::memory_order_acquire)) {
+                    write_.store(next, std::memory_order_release);
+                    idx = next;
+                    available_.notify_one();
+                } else {
+                    dropped_.fetch_add(1, std::memory_order_relaxed);
+                }
                 stagingPos_ = 0;
             }
         }
@@ -202,16 +237,38 @@ public:
 
     LanStatus start(int preferredPort = 8766) {
         std::lock_guard<std::mutex> lk(stateMtx_);
-        if (active_) return {true, ip_, port_, url_, capturedFrames_.load()};
+        if (active_) return {true, ip_, port_, url_, capturedFrames_.load(), dropped_.load()};
 
-        ip_ = detectLanIp();
-        auto srv = std::make_unique<httplib::Server>();
-        srv->new_task_queue = [] { return new httplib::ThreadPool(8); };
+        // Test instances must not advertise or bind a LAN address. Let the OS
+        // choose their loopback port so another player's stream is untouched.
+        const char* only = std::getenv("IMPERIAL_OPUS_LAN_LOCAL_ONLY");
+        const bool localOnly = only && only[0]=='1' && !only[1];
+        ip_ = localOnly ? "127.0.0.1" : detectLanIp();
+        auto makeServer=[] {
+            auto s=std::make_unique<httplib::Server>();
+            s->new_task_queue=[] {return new httplib::ThreadPool(8);};
+            s->set_write_timeout(2,0);
+            return s;
+        };
+        auto srv=makeServer();
 
-        srv->Get("/", [this](const httplib::Request&, httplib::Response& res) {
+        int boundPort = 0;
+        if (localOnly) {
+            boundPort = srv->bind_to_any_port("127.0.0.1");
+        } else {
+            for (int p = preferredPort; p < preferredPort + 20; ++p) {
+                if (srv->bind_to_port("0.0.0.0", p)) { boundPort = p; break; }
+                srv=makeServer(); // A failed bind retires this Server instance.
+            }
+        }
+        if (boundPort <= 0) return {false, ip_, 0, "", 0};
+        port_ = boundPort;
+        url_ = "http://" + ip_ + ":" + std::to_string(port_) + "/audio.flac";
+
+        srv->Get("/", [url = url_](const httplib::Request&, httplib::Response& res) {
             std::string html = "<!doctype html><html><body style='background:#0e1824;color:#eef2f3;font-family:sans-serif;padding:24px'>"
                                "<h2>Imperial Opus - LAN Audio Stream</h2>"
-                               "<p>24-bit / 48 kHz Stereo FLAC: <code>" + url_ + "</code></p>"
+                               "<p>24-bit / 48 kHz Stereo FLAC: <code>" + url + "</code></p>"
                                "<audio controls autoplay src='/audio.flac'></audio></body></html>";
             res.set_content(html, "text/html; charset=utf-8");
         });
@@ -220,6 +277,7 @@ public:
             auto q = std::make_shared<ClientQueue>();
             {
                 std::lock_guard<std::mutex> clk(clientsMtx_);
+                if(!active_.load()){res.status=503;return;}
                 clients_.push_back(q);
             }
             struct StreamState {
@@ -261,18 +319,14 @@ public:
                 });
         });
 
-        int boundPort = 0;
-        for (int p = preferredPort; p < preferredPort + 20; ++p) {
-            if (srv->bind_to_port("0.0.0.0", p)) { boundPort = p; break; }
-        }
-        if (boundPort == 0) return {false, ip_, 0, "", 0};
-
-        port_ = boundPort;
-        url_ = "http://" + ip_ + ":" + std::to_string(port_) + "/audio.flac";
+        read_ = write_ = stagingPos_ = 0;
+        capturedFrames_ = dropped_ = 0;
         active_ = true;
         server_ = std::move(srv);
+        dispatch_ = std::thread([this] { distribute(); });
         thread_ = std::thread([s = server_.get()] { s->listen_after_bind(); });
-        return {true, ip_, port_, url_, capturedFrames_.load()};
+        server_->wait_until_ready();
+        return {true, ip_, port_, url_, capturedFrames_.load(), dropped_.load()};
     }
 
     void stop() {
@@ -287,6 +341,8 @@ public:
             srv = std::move(server_);
             th = std::move(thread_);
         }
+        available_.notify_one();
+        if (dispatch_.joinable()) dispatch_.join();
         {
             std::lock_guard<std::mutex> clk(clientsMtx_);
             for (auto& q : clients_) {
@@ -302,7 +358,7 @@ public:
 
     LanStatus status() {
         std::lock_guard<std::mutex> lk(stateMtx_);
-        return {active_, ip_, port_, url_, capturedFrames_.load()};
+        return {active_.load(), ip_, port_, url_, capturedFrames_.load(), dropped_.load()};
     }
 };
 

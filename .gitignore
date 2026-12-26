@@ -17,6 +17,14 @@ config.json
 # Logs & generated data
 *.log
 *.csv
+/promo/
+Recordings/
+
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
+application_default_credentials.json
 
 # Python cache
 __pycache__/
@@ -25,4 +33,5 @@ __pycache__/
 
 # Local archives & scratch notes
 aoe4-music-skill.zip
+assets.zip
 交接摘要.md

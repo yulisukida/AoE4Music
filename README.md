@@ -1,85 +1,61 @@
-# 帝国乐章 · Imperial Opus
+# 帝国乐章 · Imperial Opus v2
 
-> 《帝国时代 IV》原生动态音乐播放器与局域网无损音频串流器  
-> *An interactive native dynamic music player & LAN lossless streamer for Age of Empires IV*
+Windows 桌面播放器，使用本机《帝国时代 IV》的 Wwise 音乐银行，支持 15 个文明、4 个时代、9 种分层。可以手动控制战斗与升本，也可以无人操作连续演奏多个文明。
 
-[中文介绍](#中文介绍) · [English](#english)
+[中文使用说明](使用说明.md) · [English](#english) · [构建与测试](#构建与测试) · [发布页](https://github.com/yulisukida/AoE4Music/releases)
 
----
+## 运行
 
-## 中文介绍
+从 [最新发布页](https://github.com/yulisukida/AoE4Music/releases/latest) 下载 `ImperialOpus.exe`，双击运行。打包版包含音频引擎和索引，无需单独安装 Python。游戏音乐由本机的《帝国时代 IV》提供。若自动探测失败，点「游戏音频」旁的「选择目录…」，选游戏安装目录、`cardinal` 或包含 `audio` 和 `audiohigh` 的本地 `assets`。
 
-### 什么是《帝国时代 IV》的动态音乐架构？
+- 选择起始文明、风格、长度和文明顺序，点击**自动演奏**。文明交响曲、和平发展、史诗战争和模拟对局每个文明约 6、19 或 36 分钟。全曲目巡演按不同播放列表安排乐段。四个时代的目标权重依次为 10%、20%、30%、40%。
+- 按**空格**暂停音乐，按 **P** 暂停自动推进并保持音乐继续。可预览文明队列、跳转、随机选下一个文明，或切回手动接管当前曲目。模拟对局默认随机文明，开始前可以调整。开启随机换列表会在同一时代内自动轮换。
+- 在**音质与录制**中查看格式或手动录制 32 位浮点 WAV，检测到 FFmpeg 后可另存 24 位 FLAC。源音乐使用有损 Vorbis 可变码率，录制和输出格式描述的是混音结果。默认系统共享输出，另可选 WASAPI 独占或局域网 FLAC 串流。独占可能绕过系统音量，请先降低耳机或功放音量。
 
-与传统游戏直接播放单条 MP3 不同，《帝国时代 IV》的配乐是一套**高度动态的互动音乐系统**：
-
-- **15 个文明**：每个文明都拥有独立的民族乐器音色与主题旋律。
-- **4 个时代递进**：从**黑暗时代（时代 I）**、**封建时代（时代 II）**、**城堡时代（时代 III）**到**帝王时代（时代 IV）**，随着时代演进，编曲会变得愈发宏大、配器更加丰富。
-- **时代升级过渡乐章**：在游戏内点击升级时代时，音乐不会生硬切断，而是先播放一段专属的“时代升级过渡音乐”，随后无缝衔接至下一时代的配乐。
-- **4 轨同步分层（9 种局势模式）**：每个时代内部都由多条严格同步的音轨组成（如环境铺底、紧张氛围、近战节奏、高潮主奏）。游戏会根据战场局势在 **9 种模式**（如和平探索、局势紧张、进入战斗、激烈战斗等）之间实时交叉淡入淡出，而不会打断节拍。
-- **多曲目循环播放列表**：同一时代与局势下包含多首变奏曲目，按规则连续轮换播放。
-
-### 这个项目做了什么？
-
-**帝国乐章（Imperial Opus）** 将这套原生动态音乐系统从游戏中完整独立出来，让你在游戏之外也能像“音乐指挥家”一样自由操控《帝国时代 IV》的原声配乐：
-
-- **15 个文明完整收录**：随时切换任意文明，聆听各自独特的时代主题配乐。
-- **时代进程控制**：
-  - 点击 **“升至下一时代”**（触发过渡音乐），完整体验游戏内的时代升级过渡乐章并平滑进入下一时代；
-  - 也可直接点击任意时代按钮，立即切换至该时代的配乐。
-- **9 种音乐分层实时切换**：自由选择和平、紧张、战斗等 9 种局势分层，并附带对应的战斗强度指示。
-- **0% – 150% 独立响度增益**：支持超过 100% 的软件音量增益，无需改动 Windows 系统音量。
-- **应用内音频输出设备切换**：无需在 Windows 声音设置中来回切换，直接在界面下方即可选择输出设备。
-- **零依赖局域网无损串流**：内置局域网音频转发模块（24-bit / 48 kHz 无损 FLAC），无需安装任何虚拟声卡，开启后界面直接显示本机局域网地址与端口，同一局域网下的手机、平板或其他电脑打开浏览器即可收听。
-- **中 / 英双语界面**：左上角一键切换中文与英文界面。
-
-### 快速开始
-
-> ⚠️ **版权说明**：本程序不包含任何《帝国时代 IV》的原始音频文件，您需要先在本地拥有正版游戏。
-
-1. 前往 [GitHub Releases](https://github.com/yulisukida/AoE4Music/releases) 下载最新的 `ImperialOpus.exe`（单文件绿色版，无需安装 Python，也无需手动提取音频）。
-2. 双击运行程序：程序会自动探测您电脑上的 Steam / Xbox 版《帝国时代 IV》安装目录；如果未能自动找到，点击界面右侧 **“05 游戏音频目录 → 选择目录…”**，直接选中 `Age of Empires IV`、`cardinal` 或本地 `assets` 文件夹即可立即播放。
-3. 在桌面端控制音乐，或开启“虚拟声卡（局域网转发）”在其他设备的浏览器中收听无损音频。
-
----
+打包版配置、日志和录音默认在 `%APPDATA%\ImperialOpus` 下，分别为 `config.json`、`player.log` 和 `Recordings`。从源码运行默认使用项目目录。切换游戏音频目录会重启服务并重写日志。
 
 ## English
 
-### How Age of Empires IV's Dynamic Music Works
+Imperial Opus is a Windows player for the interactive music in a local installation of *Age of Empires IV*. Download `ImperialOpus.exe` from the [latest release](https://github.com/yulisukida/AoE4Music/releases/latest) and run it. Choose the game folder, `cardinal`, or a local `assets` copy if prompted. Game audio is required separately.
 
-Unlike traditional games that simply loop static audio tracks, *Age of Empires IV* uses a **reactive, multi-layered dynamic music engine**:
+Choose a civilization and press **Autoplay**. Symphony, Peaceful, Epic Warfare and Random Game target 6, 19 or 36 minutes per civilization. Full Tour visits distinct playlists. Timing follows musical cues where available. Random Game uses simulated encounters and defaults to shuffled civilizations. Space pauses playback. **Hold age** (P) keeps the music playing while automatic changes are on hold. **Manual mode** keeps the current selection.
 
-- **15 Civilizations**: Each civilization has its own signature instruments, scales, and musical themes.
-- **4 Ages**: Music evolves across **Dark Age (I)**, **Feudal Age (II)**, **Castle Age (III)**, and **Imperial Age (IV)**, growing richer in orchestration as your empire advances.
-- **Age-Up Transitions**: Advancing to the next age never cuts the music abruptly—it plays a dedicated age-up transition cue and seamlessly flows into the new age's score.
-- **4 Synchronized Stems (9 Tension Modes)**: Within each age, multiple synchronized audio stems run in lockstep and crossfade in real time across **9 gameplay states** (from peaceful exploration to tension, skirmish, and intense combat) without losing the beat.
-- **Continuous Playlists**: Multiple variations rotate smoothly within each age and state.
+Shared output is the default. Lower headphone volume before trying WASAPI exclusive mode, which may bypass system volume. LAN streaming uses an unauthenticated 24-bit, 48 kHz stereo FLAC stream. Use a trusted network. **Record WAV** captures the app mix as 32-bit float under `%APPDATA%\ImperialOpus\Recordings`. Optional FFmpeg export saves 24-bit FLAC copies. The source music uses lossy Vorbis.
 
-### What This Project Does
+## 构建与测试
 
-**Imperial Opus** brings this native dynamic music system out of the game as a standalone interactive player:
+使用 Windows x64、Visual Studio 2022 C++ 工具链、Windows SDK、CMake、Wwise SDK 2023.1.3.8471 和 Python 3.12。打包另需 Pillow 和 PyInstaller。在项目根目录用 PowerShell 执行。
 
-- **All 15 Civilizations**: Switch freely between all 15 civilizations and hear their authentic evolving scores.
-- **Age Progression Control**:
-  - Click **Advance to Next Age** *(triggers transition music)* to hear the authentic age-up transition cue before entering the next age;
-  - Or click any specific age directly to jump straight to that age's score.
-- **9 Live Music Layers**: Switch between all 9 tension/combat modes in real time, complete with an intensity indicator.
-- **0% – 150% Independent Gain**: Boost playback loudness up to 150% without touching your Windows system volume.
-- **In-App Audio Output Device Selector**: Switch playback devices directly inside the app—no need to dig into Windows Sound Settings.
-- **Built-in Zero-Dependency LAN Lossless Streaming**: Stream 24-bit / 48 kHz lossless FLAC over your local network with no virtual audio cables required. The app displays your local IP address and port so any phone, tablet, or PC on the same Wi-Fi can listen right from a web browser.
-- **Live Bilingual UI**: Toggle between **中文** and **English** at any time from the top-left corner.
+```powershell
+.\build.ps1 -SDK 'C:\Audiokinetic\Wwise2023.1.3.8471\SDK'
+python companion.py
+```
 
-### Quick Start
+完整构建默认输出 `build\v2\Release\wwise_wrapper.exe`。执行 `python package.py` 将该引擎、图标和两个 JSON 索引打包为 `dist\ImperialOpus.exe`。重新打包前请退出正在使用目标 EXE 的程序。桌面程序会自行启动和关闭服务，默认控制端口为 `127.0.0.1:8765`。只有选择局域网转发时才对外提供音频流，端口从 8766 起尝试，实际地址见界面。
 
-> ⚠️ **Copyright Notice**: This application does **not** include any *Age of Empires IV* audio files. You must own a legitimate copy of the game locally.
+| 命令 | 覆盖范围 |
+| --- | --- |
+| `python -m unittest test_conductor` | 模拟乐段、时代权重、巡演去重、随机列表、暂停和收尾 |
+| `python test_availability.py` | 不连接引擎，检查 Tk 按钮、四本、NA 和双语界面 |
+| `python test_autoplay.py` | 不连接引擎，使用加速时钟检查桌面自动演奏与队列 |
+| `python test_transport.py` | 真实引擎静音测试，使用本地 `assets` 与端口 18767，比较两种缓冲设置 |
+| `python test_desktop.py` | 真实引擎与 Tk 联调，使用端口 18768 和仅本机可访问的 FLAC 流，检查录音和可选的 FLAC 导出 |
 
-1. Download `ImperialOpus.exe` from [GitHub Releases](https://github.com/yulisukida/AoE4Music/releases) (standalone portable executable — no Python installation or manual audio extraction required).
-2. Double-click to launch: the app automatically detects your Steam / Xbox *Age of Empires IV* installation, or you can click **Browse…** under **05 AUDIO SOURCE** to select your `Age of Empires IV`, `cardinal`, or local `assets` folder directly.
-3. Control playback locally or switch to **Virtual Audio (LAN Stream)** to listen losslessly from any browser on your LAN.
+如需单独验证 HTTP 接口，可用独立构建目录避免改变完整引擎的配置。
 
----
+```powershell
+.\build.ps1 -ApiOnly -BuildDir build/api
+$previousBuild = $env:IMPERIAL_OPUS_BUILD
+try {
+    $env:IMPERIAL_OPUS_BUILD = 'build/api'
+    python test_api.py
+} finally {
+    $env:IMPERIAL_OPUS_BUILD = $previousBuild
+}
+```
 
-## License & Legal
+自动测试覆盖控制逻辑、引擎状态和部分实际音频数据，长时间听感、独占设备兼容性和网络稳定性仍需在目标设备验证。服务端状态可通过 `GET /status` 读取，包括当前播放 ID、乐段位置、欠载、缓冲和录音状态。
 
-- **Code**: Licensed under the [MIT License](LICENSE).
-- **Audio Assets**: *Age of Empires IV* music and audio assets are the property of Microsoft Corporation / World's Edge / Relic Entertainment and are **not** distributed in this repository.
+## License
+
+项目代码采用 [MIT License](LICENSE)。游戏音频归相应权利人所有，不随程序分发。

@@ -1,11 +1,11 @@
 """Check loopback transport and rejection paths without a sound engine."""
-import subprocess,json,time
+import os,subprocess,json,time,socket
 from http.client import HTTPConnection
 from pathlib import Path
 from test_ignition import run
 
 def request(path,data,headers=None):
-    conn=HTTPConnection('127.0.0.1',8765,timeout=3)
+    conn=HTTPConnection('127.0.0.1',int(os.environ['IMPERIAL_OPUS_PORT']),timeout=3)
     try:
         conn.request('POST','/'+path,data,headers or {})
         r=conn.getresponse()
@@ -14,7 +14,10 @@ def request(path,data,headers=None):
         conn.close()
 
 def main():
-    exe=Path(__file__).parent/'build/Release/api_test.exe'
+    os.environ.setdefault('IMPERIAL_OPUS_PORT', '18766')
+    with socket.socket() as s:
+        s.bind(('127.0.0.1',int(os.environ['IMPERIAL_OPUS_PORT'])))
+    exe=Path(__file__).parent/os.environ.get('IMPERIAL_OPUS_BUILD','build/v2')/'Release/api_test.exe'
     p=subprocess.Popen([exe],stdout=subprocess.PIPE,text=True)
     try:
         for _ in range(50):

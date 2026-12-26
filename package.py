@@ -1,9 +1,9 @@
 ﻿from PIL import Image, ImageDraw
 from pathlib import Path
-import subprocess, sys
+import os, subprocess, sys
 
 root = Path(__file__).resolve().parent
-wrapper = root / 'build/Release/wwise_wrapper.exe'
+wrapper = root / os.environ.get('IMPERIAL_OPUS_BUILD','build/v2') / 'Release/wwise_wrapper.exe'
 if not wrapper.exists():
     raise FileNotFoundError(f'Missing {wrapper}. Build the C++ engine first via build.ps1.')
 

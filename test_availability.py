@@ -84,8 +84,10 @@ def run():
     a.poll();r.update()
     assert a.current_output=='lan' and a.lan_lbl['text']=='http://192.168.1.10:8766/audio.flac'
     assert a.lan_copy_btn['state']=='normal'
-    a.lan_copy_btn.invoke()
-    assert r.clipboard_get()=='http://192.168.1.10:8766/audio.flac'
+    with patch.object(r,'clipboard_clear') as clear, patch.object(r,'clipboard_append') as append:
+        a.lan_copy_btn.invoke()
+        clear.assert_called_once()
+        append.assert_called_once_with('http://192.168.1.10:8766/audio.flac')
     a.done.put(('output_set',{'ok':True,'current':'default','lan':{'active':False,'url':''}}))
     a.poll();r.update()
     assert a.lan_copy_btn['state']=='disabled'
